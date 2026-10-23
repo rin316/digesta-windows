@@ -38,6 +38,9 @@ VIDEO_EXT, AUDIO_EXT = (".mp4", ".mov", ".m4v", ".mkv", ".webm"), (".m4a", ".mp3
 STYLES = SKILL / "assets/styles"
 DEFAULTS = {
     "style": "doodle",  # 見た目のスタイル。styles_path の各フォルダか assets/styles/ にあるフォルダ名(doodle / business / …)
+    # 【Windows 版】グラレコ(image)だけに使うスタイル。空なら style。動画とグラレコでスタイルを分けるとき用
+    # (例 style: business + image_style: <グラレコ専用のスタイル>。cards.html / frame.html が無いスタイルは動画を作れないため)
+    "image_style": "",
     # 追加のスタイルを探すフォルダ。os.pathsep(":")区切りの文字列か YAML のリスト。相対パスはプロジェクトのフォルダ(会議の親)から。
     # 環境変数 DIGESTA_STYLES_PATH も同じ形式で足せる。同じ名前のスタイルは、設定 > 環境変数 > 同梱 の順に先に見つかったものを使う
     "styles_path": "",
@@ -48,7 +51,6 @@ DEFAULTS = {
     "voice": "Leda",  # gemini の声
     "voice_style": "a young woman in her early twenties narrating a friendly internal recap video in Japanese; bright, cheerful and natural, clear articulation, slightly brisk pace",
     "gemini_tts_model": "gemini-3.8-flash-tts",
-    "gemini_asr_model": "gemini-3.8-flash",  # asr.py check-narration の聞き取りに使うモデル
     "image_model": "gemini-3.1-flash-image",  # キャラクター画像の生成に使うモデル
     "voicevox_speaker": 2,  # 四国めたん(ノーマル)
     "say_voice": "Kyoko",
@@ -89,7 +91,7 @@ def die(msg):
 
 
 def run(cmd, cwd=None):
-    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd)
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, cwd=cwd)
     if r.returncode:
         die("コマンド失敗: " + " ".join(str(c) for c in cmd[:6]) + " …\n" + r.stderr[-3000:])
     return r
@@ -118,11 +120,11 @@ def sha(*parts):
 def fresh(path, key):
     """path が key と同じ入力から作られていれば True(作り直し不要)"""
     k = Path(str(path) + ".key")
-    return Path(path).exists() and k.exists() and k.read_text(encoding="utf-8") == key
+    return Path(path).exists() and k.exists() and k.read_text() == key
 
 
 def mark(path, key):
-    Path(str(path) + ".key").write_text(key, encoding="utf-8")
+    Path(str(path) + ".key").write_text(key)
 
 
 def style_dirs(setting, base):
@@ -137,7 +139,7 @@ def frontmatter(path):
     """Markdown 冒頭の --- で挟んだ YAML を dict で返す"""
     if not path.exists():
         return {}
-    s = path.read_text(encoding="utf-8")
+    s = path.read_text()
     m = re.match(r"^---\n(.*?)\n---\n", s, re.S)
     return (yaml.safe_load(m.group(1)) or {}) if m else {}
 
@@ -154,7 +156,7 @@ def glossary(path):
     if not path.exists():
         return []
     rows, on = [], False
-    for line in re.sub(r"<!--.*?-->", "", path.read_text(encoding="utf-8"), flags=re.S).splitlines():
+    for line in re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.S).splitlines():
         if re.match(r"^##\s", line):
             on = line[2:].strip().startswith("用語集")
             continue
@@ -177,7 +179,7 @@ def glossary(path):
 class Ep:
     """会議1回分のディレクトリ"""
 
-    def __init__(self, d):
+    def __init__(self, d, cmd=None):
         self.root = Path(d).resolve()
         if not self.root.is_dir():
             die(f"ディレクトリがない: {d}")
@@ -195,6 +197,8 @@ class Ep:
         unknown = set(self.cfg) - set(DEFAULTS) - {"video"}
         if unknown:
             print("注意: 知らない設定キー(無視する):", ", ".join(sorted(unknown)))
+        if cmd == "image" and self.cfg["image_style"]:  # グラレコだけ別スタイルで描く。BGM のプロンプトは動画の style から決まる
+            self.cfg["style"] = self.cfg["image_style"]
         if self.cfg["external_api"] == "deny":  # 外部送信しない設定なら、ローカルで済む方法に切り替える
             if self.cfg["narration"] == "gemini":
                 self.cfg["narration"] = "say"
@@ -209,7 +213,7 @@ class Ep:
         if not self.style_dir:
             names = sorted({p.name for d in self.style_dirs if d.is_dir() for p in d.iterdir() if (p / "style.yaml").exists()})
             die(f"スタイル '{self.cfg['style']}' がない。使えるのは: " + ", ".join(names) + "\n探したフォルダ: " + ", ".join(map(str, self.style_dirs)))
-        self.style = yaml.safe_load((self.style_dir / "style.yaml").read_text(encoding="utf-8")) or {}
+        self.style = yaml.safe_load((self.style_dir / "style.yaml").read_text()) or {}
         self.fonts = {k: tuple(v) for k, v in (self.style.get("fonts") or {}).items()}
         # 引用符なしの 0xf0f0f0 は YAML が整数(15790320)として読む。そのまま文字列にして ffmpeg に渡すと
         # 先頭6桁「157903」の濃い緑になり、カードの出入りが緑を経由していた。16進に戻して渡す
@@ -265,7 +269,7 @@ class Ep:
     @property
     def grareco_src(self):
         """グラレコの HTML。スタイルごとに grareco.<style>.html があればそれを、なければ grareco.html"""
-        styled = self.digest / f"grareco.{self.cfg['style']}.html"
+        styled = self.digest / f"grareco.{self.cfg['image_style'] or self.cfg['style']}.html"
         return styled if styled.exists() else self.digest / "grareco.html"
 
     @property
@@ -281,7 +285,7 @@ class Ep:
         f = self.digest / "episode.yaml"
         if not f.exists():
             die("digest/episode.yaml がない")
-        ep = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        ep = yaml.safe_load(f.read_text()) or {}
         cuts = self.cuts(required=False)
         for i, ch in enumerate(ep.get("chapters", [])):
             ch["n"] = i + 1
@@ -304,7 +308,7 @@ class Ep:
             if required:
                 die("digest/cuts.yaml がない")
             return {}
-        data = yaml.safe_load(f.read_text(encoding="utf-8")) or []
+        data = yaml.safe_load(f.read_text()) or []
         return {int(c["chapter"]): c.get("topics", []) for c in data}
 
     def narration(self):
@@ -312,7 +316,7 @@ class Ep:
         f = self.digest / "narration.md"
         if not f.exists():
             die("digest/narration.md がない")
-        text = re.sub(r"<!--.*?-->", "", f.read_text(encoding="utf-8"), flags=re.S)
+        text = re.sub(r"<!--.*?-->", "", f.read_text(), flags=re.S)
         # 読み替え: プロジェクトの用語集(../digesta.md) < 会議フォルダの用語集(digesta.md) < narration.md の「## 読み」
         cards, yomi = {}, {k: r["読み"] for k, r in glossary_terms(self).items() if r.get("読み")}
         for name, body in re.findall(r"^## +(\S+)[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M):
@@ -355,11 +359,11 @@ def sync_lib(ep, with_episode=True):
     if not (ep.style_dir / "slide.html").exists():  # 録画がない話題のスライド。スタイルに無ければ共通の雛形を使う
         shutil.copy(SKILL / "assets/slide.html", ep.lib / "slide.html")
     css = "".join(f'@font-face{{font-family:"{fam}";font-weight:{w};src:url("{(FONT_CACHE / fn).as_uri()}")}}\n' for fn, (_, fam, w) in ep.fonts.items())
-    (ep.lib / "fonts.css").write_text(css, encoding="utf-8")
+    (ep.lib / "fonts.css").write_text(css)
     # 会議ごとの追加イラスト: icons.<style>.js があればそれを、なければ icons.js を lib/icons.js として使う
     icons = ep.digest / "icons.js"
     if not icons.exists():
-        icons.write_text("// この会議だけの追加イラスト。書き方は skill の references/grareco-guide.md を参照\nObject.assign(ICONS, {\n});\n", encoding="utf-8")
+        icons.write_text("// この会議だけの追加イラスト。書き方は skill の references/grareco-guide.md を参照\nObject.assign(ICONS, {\n});\n")
     styled = ep.digest / f"icons.{ep.cfg['style']}.js"
     src_icons = styled if styled.exists() else icons
     if not (ep.lib / "icons.js").exists() or (ep.lib / "icons.js").read_bytes() != src_icons.read_bytes():
@@ -367,7 +371,7 @@ def sync_lib(ep, with_episode=True):
     parts = [f.read_bytes() for f in sorted(ep.style_dir.iterdir()) if f.name not in ("style.yaml", "grareco-base.html")] + [src_icons.read_bytes(), css.encode()]
     if with_episode and (ep.digest / "episode.yaml").exists():
         e = ep.episode()
-        (ep.lib / "episode.js").write_text("const EP = " + json.dumps(e, ensure_ascii=False, indent=1) + ";\n", encoding="utf-8")
+        (ep.lib / "episode.js").write_text("const EP = " + json.dumps(e, ensure_ascii=False, indent=1) + ";\n")
     return sha(*parts)
 
 
@@ -428,7 +432,7 @@ def import_transcripts(ep):
                 run(["pandoc", f, "-t", "markdown", "--wrap=none", "-o", dst])
         elif ext in (".vtt", ".srt"):
             if not dst.exists():
-                dst.write_text(caption_to_md(f.read_text(encoding="utf-8", errors="replace")), encoding="utf-8")
+                dst.write_text(caption_to_md(f.read_text(errors="replace")))
         elif ext in (".txt", ".md") and f.name.lower() not in ("readme.md", "todo.md", "digesta.md"):
             if not dst.exists():
                 shutil.copy(f, dst)
@@ -490,11 +494,11 @@ def cmd_sheet(ep, a):
     for f in tmp.glob("*.jpg"):
         f.unlink()
     times = list(range(a.step // 2, int(d), a.step))
-    for t in times:
+    for i, t in enumerate(times):  # Windows の ffmpeg は -pattern_type glob を持たないので、連番で読む
         run(["ffmpeg", "-v", "error", "-ss", t, "-i", v, "-frames:v", "1", "-vf",
-             f"scale=640:-1,drawtext=text='{t // 60}m{t % 60:02d}s ({t}s)':fontcolor=yellow:fontsize=30:box=1:boxcolor=black@0.7:x=8:y=8", "-y", tmp / f"{t:05d}.jpg"])
+             f"scale=640:-1,drawtext=text='{t // 60}m{t % 60:02d}s ({t}s)':fontcolor=yellow:fontsize=30:box=1:boxcolor=black@0.7:x=8:y=8", "-y", tmp / f"{i:05d}.jpg"])
     cols = 4
-    run(["ffmpeg", "-v", "error", "-pattern_type", "glob", "-i", str(tmp / "*.jpg"), "-vf", f"tile={cols}x{math.ceil(len(times) / cols)}", "-frames:v", "1", "-y", ep.work / "sheet.jpg"])
+    run(["ffmpeg", "-v", "error", "-start_number", "0", "-i", str(tmp / "%05d.jpg"), "-vf", f"tile={cols}x{math.ceil(len(times) / cols)}", "-frames:v", "1", "-y", ep.work / "sheet.jpg"])
     shutil.rmtree(tmp)
     print(f"{len(times)} フレーム → {ep.work / 'sheet.jpg'}")
 
@@ -550,8 +554,8 @@ def cmd_frames(ep, a):
     seg, lst = ep.work / "seg", ep.work / "seg/list.txt"
     if not lst.exists():
         die("先に video を実行する")
-    order = re.findall(r"'(.+)\.mkv'", lst.read_text(encoding="utf-8"))
-    starts = {m.group(2): m.group(1) for m in re.finditer(r"^\s*(\d+:\d\d\.\d\d)\s+(\S+) ", (ep.work / "timeline.txt").read_text(encoding="utf-8"), re.M)} if (ep.work / "timeline.txt").exists() else {}
+    order = re.findall(r"'(.+)\.mkv'", lst.read_text())
+    starts = {m.group(2): m.group(1) for m in re.finditer(r"^\s*(\d+:\d\d\.\d\d)\s+(\S+) ", (ep.work / "timeline.txt").read_text(), re.M)} if (ep.work / "timeline.txt").exists() else {}
     tmp = ep.work / "frames"; tmp.mkdir(exist_ok=True)
     for f in tmp.glob("*.png"):
         f.unlink()
@@ -584,7 +588,8 @@ def browser(w=1920, h=1080, scale=1):
     except Exception:
         # Playwright の版に合う Chromium が未取得のとき、キャッシュ済みの headless shell で代用する
         cands = sorted(Path.home().glob("Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell")) + \
-            sorted(Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell"))
+            sorted(Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell")) + \
+            sorted(Path.home().glob("AppData/Local/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell.exe"))
         if not cands:
             die("Chromium がない。次を実行する: uv run --with playwright playwright install chromium-headless-shell")
         b = p.chromium.launch(executable_path=str(cands[-1]))
@@ -661,7 +666,7 @@ ENV_DIRS = []  # .env を探すディレクトリ(会議 → プロジェクト 
 
 def dotenv_value(path, name):
     """.env 形式のファイルから name の値を読む(KEY=VALUE、export 付き、引用符、# コメントに対応)"""
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in path.read_text(errors="replace").splitlines():
         m = re.match(rf"^\s*(?:export\s+)?{re.escape(name)}\s*=\s*(.*?)\s*$", line)
         if m:
             v = m.group(1)
@@ -692,7 +697,7 @@ def gemini_key_source():
             # キーだけの行でも、GEMINI_API_KEY=... の形でも読む。# で始まる行(古いキーのメモなど)と空行は飛ばす
             v = dotenv_value(f, "GEMINI_API_KEY")
             if not v:
-                lines = [l.strip() for l in f.read_text(encoding="utf-8", errors="replace").splitlines()]
+                lines = [l.strip() for l in f.read_text(errors="replace").splitlines()]
                 lines = [l for l in lines if l and not l.startswith("#")]
                 v = lines[0].strip("'\"") if lines else None
             return v, str(f)
@@ -709,12 +714,34 @@ def gemini_key():
     return k
 
 
+def ff_fontsdir(ep):
+    """ffmpeg のフィルタに渡すフォントのフォルダ。Windows の C: の「:」はフィルタの区切りと衝突するので、作業フォルダからの相対パスにする"""
+    try:
+        return Path(os.path.relpath(FONT_CACHE, ep.work)).as_posix()
+    except ValueError:  # ドライブが違うときは相対にできない
+        return FONT_CACHE.as_posix().replace(":", "\\:")
+
+
+def log_api(what, body, res):
+    """テスト計測用: Gemini API の呼び出しを DIGESTA_API_LOG に 1 行ずつ記録する(キーは書かない)"""
+    f = os.environ.get("DIGESTA_API_LOG")
+    if not f:
+        return
+    texts = [c.get("text", "") for i in (body.get("input") if isinstance(body.get("input"), list) else []) for c in i.get("content", [])]
+    if isinstance(body.get("input"), str):
+        texts.append(body["input"])
+    rec = {"what": what, "model": body.get("model"), "chars": sum(len(t) for t in texts), "usage": res.get("usage") or res.get("usageMetadata")}
+    with open(f, "a", encoding="utf-8") as w:
+        w.write(json.dumps(rec, ensure_ascii=False) + chr(10))
+
+
 def gemini_audio(body, what):
     req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions", data=json.dumps(body).encode(),
                                  headers={"x-goog-api-key": gemini_key(), "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=900) as r:
             res = json.load(r)
+        log_api(what, body, res)
     except urllib.error.HTTPError as e:
         die(f"{what} HTTP {e.code}: {e.read().decode()[:600]}")
     audio = [c for s in res.get("steps", []) if s.get("type") == "model_output" for c in s.get("content", []) if c.get("type") == "audio"]
@@ -825,7 +852,7 @@ def chars_spec(ep):
     f = ep.digest / "chars.yaml"
     if not f.exists():
         return {}
-    data = yaml.safe_load(f.read_text(encoding="utf-8")) or []
+    data = yaml.safe_load(f.read_text()) or []
     base = ep.style.get("char_style", "")
     out = {}
     for c in data:
@@ -885,7 +912,7 @@ def cmd_bgm(ep, a, need=420):
             run(["ffmpeg", "-v", "error", "-y", "-i", f, "-ar", "48000", "-ac", "2", src]); mark(src, key)
     d = dur_of(src)
     n = max(1, math.ceil((need + 10) / max(d - 4, 1)))
-    lkey = sha(Path(str(src) + ".key").read_text(encoding="utf-8"), n)
+    lkey = sha(Path(str(src) + ".key").read_text(), n)
     if not fresh(long, lkey):
         if n == 1:
             shutil.copy(src, long)
@@ -922,7 +949,7 @@ def build_topic(ep, e, ch, t, topic, frame, seg, force):
         die(f"cuts.yaml: {ch}章「{topic['title']}」に clips がない")
     clean = CLEAN if ep.cfg["clean_audio"] else "highpass=f=70"
     v = ep.video
-    key = sha("topic", clips, crop_ch, clean, ep.ass_head, ep.paper, ep.fps, Path(str(frame) + ".key").read_text(encoding="utf-8"), v.stat().st_size)
+    key = sha("topic", clips, crop_ch, clean, ep.ass_head, ep.paper, ep.fps, Path(str(frame) + ".key").read_text(), v.stat().st_size)
     out = seg / f"t{ch}{t}.mkv"
     if not force and fresh(out, key):
         return dur_of(out), False
@@ -939,10 +966,10 @@ def build_topic(ep, e, ch, t, topic, frame, seg, force):
             ass += f"Dialogue: 0,{ass_ts(s2)},{ass_ts(e3)},Sub,,0,0,0,,{{\\pos(960,972)}}{str(text).replace(chr(10), chr(92) + 'N')}\n"
         off += d
     n = len(clips)
-    (seg / f"t{ch}{t}.ass").write_text(ass, encoding="utf-8")
+    (seg / f"t{ch}{t}.ass").write_text(ass)
     fc.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[cv][ca]")
     fc.append(f"[cv]pad=1920:1080:44:104:color={ep.paper}[pv]")
-    fc.append(f"[pv][{n}:v]overlay=0:0:format=gbrp,format=rgb24,subtitles=seg/t{ch}{t}.ass:fontsdir={FONT_CACHE},format=rgb24,"
+    fc.append(f"[pv][{n}:v]overlay=0:0:format=gbrp,format=rgb24,subtitles=seg/t{ch}{t}.ass:fontsdir={ff_fontsdir(ep)},format=rgb24,"
               f"fade=t=in:st=0:d=0.3:color={ep.paper},fade=t=out:st={off - 0.3:.3f}:d=0.3:color={ep.paper},{TOYUV}[v]")
     fc.append("[ca]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB[a]")
     run(["ffmpeg", "-v", "error", "-y", *inputs, "-i", frame, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-t", f"{off:.3f}", *enc(ep), out], cwd=ep.work)
@@ -980,7 +1007,7 @@ def build_slide_topic(ep, e, ch, t, topic, frame, slide_png, seg, narr, force):
     nd = dur_of(wav) if has else max(len(text) / 6.2, 4.0)
     lead, tail = 0.4, 0.8
     d = lead + nd + tail
-    key = sha("slide", Path(str(frame) + ".key").read_text(encoding="utf-8"), Path(str(slide_png) + ".key").read_text(encoding="utf-8"), text,
+    key = sha("slide", Path(str(frame) + ".key").read_text(), Path(str(slide_png) + ".key").read_text(), text,
               hashlib.sha256(wav.read_bytes()).hexdigest() if has else "", ep.ass_head, ep.paper, ep.fps)
     out = seg / f"t{ch}{t}.mkv"
     if not force and fresh(out, key):
@@ -992,12 +1019,12 @@ def build_slide_topic(ep, e, ch, t, topic, frame, slide_png, seg, narr, force):
         span = nd * len(x) / total_chars
         ass += f"Dialogue: 0,{ass_ts(at)},{ass_ts(min(at + span, d - 0.05))},Sub,,0,0,0,,{{\\pos(960,972)}}{x}\n"
         at += span
-    (seg / f"t{ch}{t}.ass").write_text(ass, encoding="utf-8")
+    (seg / f"t{ch}{t}.ass").write_text(ass)
     audio = ["-i", wav] if has else ["-f", "lavfi", "-t", f"{d:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
     af = (f"[1:a]aresample=48000,loudnorm=I=-17:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB,adelay={int(lead * 1000)}:all=1,apad[a]"
           if has else "[1:a]anull[a]")
     fc = (f"[0:v]scale=1344:756:flags=lanczos,format=gbrp,fps={ep.fps},pad=1920:1080:44:104:color={ep.paper}[pv];"
-          f"[pv][2:v]overlay=0:0:format=gbrp,format=rgb24,subtitles=seg/t{ch}{t}.ass:fontsdir={FONT_CACHE},format=rgb24,"
+          f"[pv][2:v]overlay=0:0:format=gbrp,format=rgb24,subtitles=seg/t{ch}{t}.ass:fontsdir={ff_fontsdir(ep)},format=rgb24,"
           f"fade=t=in:st=0:d=0.3:color={ep.paper},fade=t=out:st={d - 0.3:.3f}:d=0.3:color={ep.paper},{TOYUV}[v];{af}")
     run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", ep.fps, "-t", f"{d:.3f}", "-i", slide_png, *audio, "-i", frame,
          "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-t", f"{d:.3f}", *enc(ep), out], cwd=ep.work)
@@ -1014,7 +1041,7 @@ def check_texts(ep):
         if not f.exists():
             errs.append(f"{name} がない"); return None
         try:
-            return yaml.safe_load(f.read_text(encoding="utf-8"))
+            return yaml.safe_load(f.read_text())
         except yaml.YAMLError as ex:
             m = getattr(ex, "problem_mark", None)
             where = f" {m.line + 1} 行目" if m else ""
@@ -1260,7 +1287,7 @@ def cmd_video(ep, a):
             if name == "opening":
                 # サムネイル: 停止中のプレーヤーは先頭フレームを表示するので、それを先頭に置き、0.5 秒かけてオープニングの頭に溶かす。
                 # スタイルの cards.html に id="thumb"(タイトルスライド)があればそれを、なければオープニングの完成状態を使う
-                if 'id="thumb"' in (ep.lib / "cards.html").read_text(encoding="utf-8"):
+                if 'id="thumb"' in (ep.lib / "cards.html").read_text():
                     pg_.goto((ep.lib / "cards.html").as_uri() + "#id=thumb"); pg_.reload()
                     pg_.wait_for_function("window.READY === true")
                 pg_.evaluate("seek(window.END)")
@@ -1278,7 +1305,7 @@ def cmd_video(ep, a):
         b.close(); p.stop()
 
     # 結合
-    (seg / "list.txt").write_text("".join(f"file '{n}.mkv'\n" for n in order), encoding="utf-8")
+    (seg / "list.txt").write_text("".join(f"file '{n}.mkv'\n" for n in order))
     total, lines = 0.0, []
     for n in order:
         d = dur_of(seg / f"{n}.mkv"); lines.append(f"  {ts(total):>8}  {n} ({d:.1f}s)"); total += d
@@ -1310,7 +1337,7 @@ def cmd_video(ep, a):
     run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", seg / "list.txt", *mix, "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", *TAG,
          "-r", ep.fps, "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{total:.3f}", "-movflags", "+faststart", tmp])
     # 検査: 音声パケットの時刻が連続か(末尾の 1 個以外はすべて 1024 サンプル間隔のはず)
-    pk = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "packet=pts", "-of", "csv=p=0", str(tmp)], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.split()
+    pk = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "packet=pts", "-of", "csv=p=0", str(tmp)], capture_output=True, text=True).stdout.split()
     pts = [int(x.strip(",")) for x in pk if x.strip(",").lstrip("-").isdigit()]
     bad = sum(1 for x, y in zip(pts, pts[1:]) if y - x != 1024)
     if bad:
@@ -1336,10 +1363,10 @@ def cmd_video(ep, a):
     shutil.copy(tmp, ep.movie)
     if (ep.work / "thumb.png").exists():
         shutil.copy(ep.work / "thumb.png", ep.thumb)  # Slack などに動画と一緒に添える用
-    (ep.work / "timeline.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (ep.work / "timeline.txt").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     print(f"作り直した部分: {', '.join(made) or 'なし(結合のみ)'}")
-    lu = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(ep.movie), "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    lu = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(ep.movie), "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], capture_output=True, text=True).stderr
     m = re.search(r"I:\s+(-?[\d.]+) LUFS[\s\S]*?Peak:\s+(-?[\d.]+) dBFS", lu[lu.rfind("Summary"):])
     print(f"出力: {ep.movie}({ts(total)}、BGM {'あり' if bgm else 'なし'}" + (f"、{m.group(1)} LUFS、ピーク {m.group(2)} dBFS" if m else "") + ")")
     if ep.thumb.exists():
@@ -1350,7 +1377,7 @@ def cmd_video(ep, a):
 
 def cmd_status(ep, a):
     print("設定:")
-    for k in ("style", "external_api", "minutes_format", "narration", "voice", "bgm", "bgm_gain", "clean_audio", "credit", "output_dir", "file_names"):
+    for k in ("style", "image_style", "external_api", "minutes_format", "narration", "voice", "bgm", "bgm_gain", "clean_audio", "credit", "output_dir", "file_names"):
         print(f"  {k}: {ep.cfg[k]!r}")
     print(f"  スタイルのフォルダ: {ep.style_dir}")
     print(f"  プロジェクト共通(設定・ルール・用語集): {ep.digesta}" + (f"(用語集 {len(glossary(ep.digesta))} 語)" if ep.digesta.exists() else "(なし)"))
@@ -1377,8 +1404,6 @@ def cmd_status(ep, a):
 
 
 def main():
-    for f in (sys.stdout, sys.stderr):  # Windows のパイプ出力は既定が cp932 で、日本語の一部の文字で落ちる。UTF-8 にそろえる
-        f.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["init", "minutes", "sheet", "grid", "crop", "frames", "plan", "image", "narration", "bgm", "video", "voices", "chars", "status"])
     ap.add_argument("dir")
@@ -1391,7 +1416,7 @@ def main():
     ap.add_argument("--all", action="store_true", help="frames: 本編カットの最後のフレームも抜く")
     ap.add_argument("--format", choices=["md", "docx", "both"], help="minutes: 出力形式(省略時は設定の minutes_format)")
     a = ap.parse_args()
-    ep = Ep(a.dir)
+    ep = Ep(a.dir, a.cmd)
     ENV_DIRS[:] = [ep.root, ep.root.parent, Path.cwd()]
     {"init": cmd_init, "minutes": cmd_minutes, "sheet": cmd_sheet, "grid": cmd_grid, "crop": cmd_crop, "frames": cmd_frames, "plan": cmd_plan, "image": cmd_image, "narration": cmd_narration, "bgm": cmd_bgm,
      "video": cmd_video, "voices": cmd_voices, "chars": cmd_chars, "status": cmd_status}[a.cmd](ep, a)

@@ -2,3 +2,11 @@ __pycache__/
 *.pyc
 .DS_Store
 .env
+
+# 個人環境の設定(公開しない)
+skills/digesta-windows/LOCAL.md
+LOCAL.md
+
+# 次のセッションへの引き継ぎ（残す記録は TODO.md・IDEAS.md・CHANGELOG.md に書く）
+PROGRESS.md
+PROGRESS_OLD.md
