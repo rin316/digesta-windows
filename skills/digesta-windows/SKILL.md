@@ -106,7 +106,7 @@ uv run "$SK/scripts/asr.py" <command> <会議> [引数]          # full / window
 1. P の完了後: **M 議事録+brief**(opus)。
 2. M の完了後: **G グラレコ**(HTML で描く。opus)・**N 文言・原稿**(opus)・**Q 事実確認**(haiku)・**R カット表**(sonnet。全文を読まず brief の秒から区間を引く)。
 3. G・N・R がそろったら: **V ビルドと検査**(sonnet)。`image` と `video` は同時に走らせない。
-   - `work/opening_still.png`(冒頭の静止画)があれば、動画の最初(0:00)にそれを約2.6秒付け、配るのは `_digest_full_720p.mp4`。無ければ `_digest_720p.mp4`
+   - `work/opening_still.png`(冒頭の静止画)があれば、動画の最初(0:00)にそれを1.0秒、続けて本編のタイトル画面を2.5秒止めて付け、配るのは `_digest_full_720p.mp4`。無ければ `_digest_720p.mp4`
 
 ### 3. 照合する
 
