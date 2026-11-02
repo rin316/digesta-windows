@@ -179,6 +179,9 @@ Python でファイルを書くときは encoding='utf-8', newline='\n'。
    (書く直前に読み直し、自分の行だけ足す)か ## 読み で直し、--only <カード名> --force で作り直す。
    Soniox には用語集の語を渡すので、読み違えた語が用語集どおりに聞き取られて見逃すことがある。用語集の語の周りは
    原稿の前後の音(助詞・語尾)も見て、怪しければ wav を聞くか DIGESTA_ASR_BACKEND=local で確かめる。
+4. 録画に話し声が無いとき(画面録画のデモなど)だけ: R の cuts.yaml ができてから、clip ごとの実況原稿を
+   $SK/scripts/voiceover/README.md のとおり clip_voice.yaml に書いて声を作る(video-guide「4.」の無音の録画の項)。
+   重ねるのは V が video の後に行う。
 返す: 報告の形。recap に入れた ID の一覧。
 ```
 
@@ -204,6 +207,7 @@ Python でファイルを書くときは encoding='utf-8', newline='\n'。
    YAML の引用符忘れなど形式の誤りだけは直してよい。
 3. digest.py video <会議>(run_in_background。通知を1回待つ)。音声の検査で止まったら、検査を外したり緩めたりせず、
    $SK/references/video-guide.md「音声を加工するときの決まり」を読んで原因を報告する。
+   N が clip_voice.yaml を作った回(無音の録画)は、続けて $SK/scripts/voiceover/README.md の overlay で clip の声を重ねる。
 4. check-video(前置きの検査 ASR の形で。Soniox なら動画全体を1回送って 10〜30 秒。local だと 6 分の動画で約16分かかる)。
    動画・カット・字幕を変えたあとは --reuse を付けない(古い聞き取りを使うため)。
    欠けの疑いは asr.py show で前後を読み、意味の判断が要るものは報告に回す。
