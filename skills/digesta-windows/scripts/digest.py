@@ -64,7 +64,7 @@ DEFAULTS = {
     "fps": 24,
     "asr_prompt": "",  # 文字起こしに渡す固有名詞のヒント(asr.py が使う)
     "output_dir": "output",
-    "file_names": "en",  # 議事録・グラレコ・サムネイルのファイル名: en(_summary.md など)/ ja(_要約.md など)。動画は設定によらず <YYMMDD>_<動画名>_ダイジェスト
+    "file_names": "en",  # 議事録・グラレコ・サムネイルのファイル名: en(_summary.md など)/ ja(_要約.md など)。動画は設定によらず <YYYYMMDD>_<動画名>_ダイジェスト
 }
 # 合成は RGB で行い、最後に一度だけ bt709 リミテッドレンジへ変換する(カードと本編で色を揃えるため)
 RGB_IN = "in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp"
@@ -277,14 +277,14 @@ class Ep:
         return styled if styled.exists() else self.digest / "grareco.html"
 
     def video_stem(self):
-        """動画の名前の元: <YYMMDD>_<動画名>_ダイジェスト。ここ1か所で決める。
+        """動画の名前の元: <YYYYMMDD>_<動画名>_ダイジェスト。ここ1か所で決める。
         日付は episode.yaml の date、無ければ会議フォルダ名の先頭8桁。動画名は episode.yaml の file_name、無ければ label"""
         f = self.digest / "episode.yaml"
         meta = (yaml.safe_load(f.read_text()) or {}) if f.exists() else {}
         m = re.match(r"\D*(\d{4})\D(\d{1,2})\D(\d{1,2})", str(meta.get("date") or "")) or re.match(r"(\d{4})(\d{2})(\d{2})", self.name)
         if not m:
             die("動画の日付が取れない。episode.yaml の date(例 2026.11.27(金))か、会議フォルダ名の先頭8桁(例 20261127_...)を確かめる")
-        ymd = f"{int(m.group(1)) % 100:02d}{int(m.group(2)):02d}{int(m.group(3)):02d}"
+        ymd = f"{int(m.group(1)):04d}{int(m.group(2)):02d}{int(m.group(3)):02d}"
         title = self.BAD_NAME.sub("_", str(meta.get("file_name") or meta.get("label") or self.name).strip())
         return f"{ymd}_{title}_ダイジェスト"
 
