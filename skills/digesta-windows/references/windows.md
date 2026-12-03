@@ -80,10 +80,10 @@ Gemini TTS は「グラレコ」を「クラレコ」と読んだ。プロジェ
 完成動画(1080p)は大きいので、配布用に 720p 版を作る(36MB → 12MB、6分の動画で約67秒)。
 
 ```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File "$SK/scripts/compress.ps1" "$DG/<会議>/output/<会議>_digest.mp4"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$SK/scripts/compress.ps1" "<本編の出力先>" "<配布の出力先>"
 ```
 
-同じフォルダに `<元の名前>_720p.mp4` ができる(1280x720・libx264・crf 28・preset slow・yuv420p・+faststart・AAC 128k ステレオ)。
+第2引数を省くと同じフォルダに `<元の名前>_720p.mp4` ができる(1280x720・libx264・crf 28・preset slow・yuv420p・+faststart・AAC 128k ステレオ)。配る名前で出すには `uv run "$SK/scripts/digest.py" path "<会議>" 配布` の出力先を第2引数に渡す。
 
 ## 実測(録画 39:45、会議は約60分)
 

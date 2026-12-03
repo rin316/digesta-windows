@@ -47,7 +47,7 @@ argument-hint: "<会議のディレクトリ> [minutes|image|video|all] [--fresh
     │   └── work/              中間ファイル(消してよい)
     │       ├── brief.md       子どうしの受け渡し(章・決定事項と ID・章ごとの主張・話者・要確認)。持ち主は議事録担当
     │       └── win/0.json     全編の文字起こし(asr.py full が作る。find / show 0 で読む)
-    └── output/                成果物
+    └── output/                成果物。動画は <YYMMDD>_<動画名>_ダイジェスト.mp4(配布)、_本編.mp4・_完全版.mp4(途中)。動画名は episode.yaml の file_name、無ければ label
 ```
 
 `digest/` 直下のテキストと `digesta.md` は、ユーザーが手で直している前提で扱う。頼まれていない箇所を書き換えない。`--fresh` のときだけ、素材から書き直してよい。
@@ -106,7 +106,7 @@ uv run "$SK/scripts/asr.py" <command> <会議> [引数]          # full / window
 1. P の完了後: **M 議事録+brief**(opus)。
 2. M の完了後: **G グラレコ**(HTML で描く。opus)・**N 文言・原稿**(opus)・**Q 事実確認**(haiku)・**R カット表**(sonnet。全文を読まず brief の秒から区間を引く)。
 3. G・N・R がそろったら: **V ビルドと検査**(sonnet)。`image` と `video` は同時に走らせない。
-   - `work/opening_still.png`(冒頭の静止画)があれば、動画の最初(0:00)にそれを1.0秒、続けて本編のタイトル画面を2.5秒止めて付け、配るのは `_digest_full_720p.mp4`。無ければ `_digest_720p.mp4`
+   - `work/opening_still.png`(冒頭の静止画)があれば、動画の最初(0:00)にそれを1.0秒、続けて本編のタイトル画面を2.5秒止めて付け、配るのは完全版を 720p にした `<YYMMDD>_<動画名>_ダイジェスト.mp4`。無ければ本編を 720p にして同じ名前で出す
 
 ### 3. 照合する
 

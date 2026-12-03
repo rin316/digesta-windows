@@ -1,11 +1,12 @@
 ﻿<#
 .SYNOPSIS
-  digesta の完成動画(1080p)から、配布用の 720p 版 <元の名前>_720p.mp4 を同じフォルダに作る。
+  digesta の完成動画(1080p)から、配布用の 720p 版を作る。出力先は第2引数で渡せる(省くと同じフォルダに <元の名前>_720p.mp4)。
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File compress.ps1 "C:\meetings\digesta\20261014_team-meeting\output\20261014_team-meeting_digest.mp4"
 #>
 param(
-    [Parameter(Mandatory = $true)][string]$InputPath
+    [Parameter(Mandatory = $true)][string]$InputPath,
+    [string]$OutputPath = ""
 )
 $ErrorActionPreference = "Stop"
 
@@ -15,7 +16,7 @@ if (-not (Test-Path -LiteralPath $InputPath)) {
 $src = (Resolve-Path -LiteralPath $InputPath).Path
 $dir = [System.IO.Path]::GetDirectoryName($src)
 $name = [System.IO.Path]::GetFileNameWithoutExtension($src)
-$dst = Join-Path $dir "${name}_720p.mp4"
+$dst = if ($OutputPath) { $OutputPath } else { Join-Path $dir "${name}_720p.mp4" }
 
 # yuv420p と +faststart は、Slack や Google ドライブのプレビューで再生できなくなるのを防ぐため
 $ffArgs = @(

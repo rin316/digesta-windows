@@ -22,6 +22,7 @@ usage: uv run digest.py <command> <会議のディレクトリ> [options]
   voices     声のサンプルを作る                                      声の名前 ...
   chars      digest/chars.yaml のキャラクター画像を Gemini で生成する     [--only 名前,名前] [--force]
   status     設定と、各成果物が最新かどうかを表示する
+  path       動画の出力先を1つ表示する                      本編 / 完全版 / 配布
 
 人が編集するのは digest/ 直下のテキスト(minutes.md / narration.md / cuts.yaml / episode.yaml / grareco.html / icons.js)と、
 設定・ルール・人名と用語の用語集を書く digesta.md(プロジェクト直下と会議フォルダ。会議のほうが優先)。
@@ -63,7 +64,7 @@ DEFAULTS = {
     "fps": 24,
     "asr_prompt": "",  # 文字起こしに渡す固有名詞のヒント(asr.py が使う)
     "output_dir": "output",
-    "file_names": "en",  # 成果物のファイル名: en(_digest.mp4 など)/ ja(_ダイジェスト.mp4 など)
+    "file_names": "en",  # 議事録・グラレコ・サムネイルのファイル名: en(_summary.md など)/ ja(_要約.md など)。動画は設定によらず <YYMMDD>_<動画名>_ダイジェスト
 }
 # 合成は RGB で行い、最後に一度だけ bt709 リミテッドレンジへ変換する(カードと本編で色を揃えるため)
 RGB_IN = "in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp"
@@ -250,11 +251,14 @@ class Ep:
     def video(self):
         return self.media(VIDEO_EXT)
 
-    # 成果物のファイル名。設定の file_names で切り替える(例: 2026-10-02_digest.mp4 / 2026-10-02_ダイジェスト.mp4)
+    # 成果物のファイル名。設定の file_names で切り替える(例: 2026-10-02_summary.md / 2026-10-02_要約.md)。動画は下の video_stem で決める
     FILE_NAMES = {
-        "en": {"minutes": "summary", "image": "graphic", "movie": "digest", "thumb": "thumbnail", "chapter": "ch"},
-        "ja": {"minutes": "要約", "image": "グラレコ", "movie": "ダイジェスト", "thumb": "サムネイル", "chapter": "章"},
+        "en": {"minutes": "summary", "image": "graphic", "thumb": "thumbnail", "chapter": "ch"},
+        "ja": {"minutes": "要約", "image": "グラレコ", "thumb": "サムネイル", "chapter": "章"},
     }
+    # 動画の種類ごとの末尾。配布(720p)は末尾なし。本編は digest.py video の出力、完全版は冒頭の静止画を付けた版
+    VIDEO_PARTS = {"配布": "", "本編": "_本編", "完全版": "_完全版"}
+    BAD_NAME = re.compile(r'[\\/:*?"<>|\s]')
 
     @property
     def NAMES(self):
@@ -272,9 +276,24 @@ class Ep:
         styled = self.digest / f"grareco.{self.cfg['image_style'] or self.cfg['style']}.html"
         return styled if styled.exists() else self.digest / "grareco.html"
 
+    def video_stem(self):
+        """動画の名前の元: <YYMMDD>_<動画名>_ダイジェスト。ここ1か所で決める。
+        日付は episode.yaml の date、無ければ会議フォルダ名の先頭8桁。動画名は episode.yaml の file_name、無ければ label"""
+        f = self.digest / "episode.yaml"
+        meta = (yaml.safe_load(f.read_text()) or {}) if f.exists() else {}
+        m = re.match(r"\D*(\d{4})\D(\d{1,2})\D(\d{1,2})", str(meta.get("date") or "")) or re.match(r"(\d{4})(\d{2})(\d{2})", self.name)
+        if not m:
+            die("動画の日付が取れない。episode.yaml の date(例 2026.11.27(金))か、会議フォルダ名の先頭8桁(例 20261127_...)を確かめる")
+        ymd = f"{int(m.group(1)) % 100:02d}{int(m.group(2)):02d}{int(m.group(3)):02d}"
+        title = self.BAD_NAME.sub("_", str(meta.get("file_name") or meta.get("label") or self.name).strip())
+        return f"{ymd}_{title}_ダイジェスト"
+
+    def video_path(self, part="配布"):
+        return self.out / f"{self.video_stem()}{self.VIDEO_PARTS[part]}.mp4"
+
     @property
     def movie(self):
-        return self.out / f"{self.name}_{self.NAMES['movie']}.mp4"
+        return self.video_path("本編")
 
     @property
     def thumb(self):
@@ -1375,6 +1394,15 @@ def cmd_video(ep, a):
         print("注意: グラレコ画像がまだないので、エンディング(グラレコ全景)のカードは入れていない。image の後に video を再実行する")
 
 
+def cmd_path(ep, a):
+    """動画の出力先を1つ表示する: path <会議> 本編 / 完全版 / 配布(compress.ps1 の入出力に使う)"""
+    part = a.args[0] if a.args else ""
+    if part not in Ep.VIDEO_PARTS:
+        die("path は 本編 / 完全版 / 配布 のどれか(例: path <会議> 配布)")
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(ep.video_path(part))
+
+
 def cmd_status(ep, a):
     print("設定:")
     for k in ("style", "image_style", "external_api", "minutes_format", "narration", "voice", "bgm", "bgm_gain", "clean_audio", "credit", "output_dir", "file_names"):
@@ -1405,7 +1433,7 @@ def cmd_status(ep, a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["init", "minutes", "sheet", "grid", "crop", "frames", "plan", "image", "narration", "bgm", "video", "voices", "chars", "status"])
+    ap.add_argument("cmd", choices=["init", "minutes", "sheet", "grid", "crop", "frames", "plan", "image", "narration", "bgm", "video", "voices", "chars", "status", "path"])
     ap.add_argument("dir")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--force", action="store_true", help="キャッシュを無視して作り直す")
@@ -1419,7 +1447,7 @@ def main():
     ep = Ep(a.dir, a.cmd)
     ENV_DIRS[:] = [ep.root, ep.root.parent, Path.cwd()]
     {"init": cmd_init, "minutes": cmd_minutes, "sheet": cmd_sheet, "grid": cmd_grid, "crop": cmd_crop, "frames": cmd_frames, "plan": cmd_plan, "image": cmd_image, "narration": cmd_narration, "bgm": cmd_bgm,
-     "video": cmd_video, "voices": cmd_voices, "chars": cmd_chars, "status": cmd_status}[a.cmd](ep, a)
+     "video": cmd_video, "voices": cmd_voices, "chars": cmd_chars, "status": cmd_status, "path": cmd_path}[a.cmd](ep, a)
 
 
 if __name__ == "__main__":

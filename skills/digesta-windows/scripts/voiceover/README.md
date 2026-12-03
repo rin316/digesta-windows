@@ -7,7 +7,7 @@
 |---|---|
 | `<会議>/digest/work/clip_voice.yaml` | clip ごとの実況原稿。区間は `cuts.yaml` と同じにする(違うと止まる) |
 | `clip_voice.py` | 声を作る(設定の `narration` / `voice` / `voice_style`。原文が変わった clip だけ)→ `work/voiceover/voice/<章>-<話題>-<clip>.wav`。収まるかを表示 |
-| `overlay.py` | `work/digest.mp4` に声を重ね、BGM を混ぜ直し、音量を `--lufs` に合わせる。検査に通れば `work/digest.mp4` と `output/<名前>_digest.mp4` に上書き。控えは `work/voiceover/digest_base.mp4` |
+| `overlay.py` | `work/digest.mp4` に声を重ね、BGM を混ぜ直し、音量を `--lufs` に合わせる。検査に通れば `work/digest.mp4` と `output/` の本編(`…_本編.mp4`)に上書き。控えは `work/voiceover/digest_base.mp4` |
 
 ## clip_voice.yaml
 ```yaml

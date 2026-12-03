@@ -214,13 +214,13 @@ Python でファイルを書くときは encoding='utf-8', newline='\n'。
 5. digest.py frames <会議> の work/frames.png を1枚読む(必要なときだけ --all)。
    グラレコも grep で確かめる: grep -o '<h1.*</h1>' digest/grareco.*.html に minutes.md の会議名(例: 週次定例)が入っているか。
    grep -c 'notice:' digest/episode.yaml が1以上なら、grep -c '録画なし' digest/grareco.*.html も1以上か。欠けは戻し先 G で報告する。
-6. 冒頭静止画の前付け: digest/work/opening_still.png を 1.0秒、続けて _digest.mp4 の先頭のタイトル画面(アジェンダ)を 2.5秒止めて延ばし
-   (どちらも無音)、_digest.mp4 につないだ output/<名前>_digest_full.mp4 を ffmpeg で作る。タイトル画面は 0.6秒ほどで消える作りのため
+6. 冒頭静止画の前付け: digest/work/opening_still.png を 1.0秒、続けて本編の先頭のタイトル画面(アジェンダ)を 2.5秒止めて延ばし
+   (どちらも無音)、本編につないだ完全版(`uv run "$SK/scripts/digest.py" path "<会議>" 完全版` の出力先)を ffmpeg で作る。タイトル画面は 0.6秒ほどで消える作りのため
    (2026-11-02 林さん指示)。例: filter_complex で [静止画]→[1:v]tpad=start_mode=clone:start_duration=2.5、[1:a]adelay=2500:all=1、
-   静止画側は anullsrc 1.0秒、concat=n=2:v=1:a=1。fps・解像度・音声形式は _digest.mp4 に合わせ、libx264 yuv420p・AAC で再エンコード。
+   静止画側は anullsrc 1.0秒、concat=n=2:v=1:a=1。fps・解像度・音声形式は本編に合わせ、libx264 yuv420p・AAC で再エンコード。
    先頭4秒を数コマ抜いて Read で確かめる。
-   opening_still.png が無い(HTML でグラレコを描いた回)ときはこの手順を飛ばし、7 は _digest.mp4 に対して行う。
-7. powershell -NoProfile -ExecutionPolicy Bypass -File "$SK/scripts/compress.ps1" "<会議>/output/<名前>_digest_full.mp4" で 720p。
+   opening_still.png が無い(HTML でグラレコを描いた回)ときはこの手順を飛ばし、7 の入力は本編にする。
+7. 配る動画を 720p で作る: powershell -NoProfile -ExecutionPolicy Bypass -File "$SK/scripts/compress.ps1" "<完全版の出力先>" "<配布の出力先>"。出力先は `uv run "$SK/scripts/digest.py" path "<会議>" 完全版` と `... 配布` で得る(冒頭静止画が無いときは入力を本編にする)。
    続けて 720p に対して ffprobe(解像度・尺・音声)、ffmpeg -v error -i <720p> -f null -(復号)、
    ffmpeg -i <720p> -af ebur128=peak=true -f null -(LUFS・ピーク)。尺の差は 1080p と 0.1 秒以内が目安。
 8. R・N から申し送られた聞き違いは、最後に用語集を読み直してから「聞き違い:」に追記する。

@@ -7,7 +7,7 @@
 usage: uv run overlay.py <会議> [--lufs -20]
   入力: work/digest.mp4(digest.py の出力。初回に work/voiceover/digest_base.mp4 へ控える)、work/voice.wav(カードの声を並べた音)、
         BGM(digest.py と同じもの)、work/seg/list.txt(区切りの順)、work/clip_voice.yaml、work/voiceover/voice/*.wav
-  出力: work/voiceover/digest_vo.mp4 → 検査に通れば work/digest.mp4 と output/<名前>_digest.mp4 に上書きコピー
+  出力: work/voiceover/digest_vo.mp4 → 検査に通れば work/digest.mp4 と output/ の本編(…_本編.mp4)に上書きコピー
   音: 声(カード + clip)を 1 本にし、digest.py と同じ設定で BGM をサイドチェーンで下げて混ぜ、全体を --lufs に合わせる
   映像(clip_voice.yaml に書いたときだけ): 用語メモ notes・ぼかし masks・見どころ枠 marks
 skill の digest.py は変更しない。
